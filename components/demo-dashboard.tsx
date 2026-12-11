@@ -1,5 +1,6 @@
 "use client";
 
+import { AppearanceSettings } from "@/components/appearance-settings";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -821,7 +822,7 @@ export function DemoDashboard({
           <Link href="/" onClick={() => setMobileNav(false)}><House size={19} /> Home page</Link>
           <button onClick={() => { document.querySelector(".ledger-panel")?.scrollIntoView({ behavior: preferredScrollBehavior() }); setMobileNav(false); }}><ReceiptText size={19} /> All transactions</button>
           {role === "parent" && <button onClick={() => { setModal("access"); setMobileNav(false); }}><Users size={19} /> Family access</button>}
-          {role === "parent" && <button onClick={() => { setModal("settings"); setMobileNav(false); }}><Settings size={19} /> Settings</button>}
+          <button onClick={() => { setModal("settings"); setMobileNav(false); }}><Settings size={19} /> Settings</button>
           {!demoMode && role === "parent" && <Link href="/pricing" onClick={() => setMobileNav(false)}><WalletCards size={19} /> Plans &amp; billing</Link>}
           {role === "parent" && <span className="side-label side-label-help">Help</span>}
           {role === "parent" && <Link href="/guide" className="desktop-help-guide" onClick={() => setMobileNav(false)}><BookOpen size={19} /> User guide</Link>}
@@ -1340,14 +1341,15 @@ export function DemoDashboard({
       )}
 
       {modal === "settings" && (
-        <Modal title="Family settings" subtitle="Manage the workspace name and monthly interest posting schedule." onClose={() => setModal(null)}>
-          <form action={saveSettings} className="modal-form">
+        <Modal title="Settings" subtitle="Choose your appearance and manage family preferences." onClose={() => setModal(null)}>
+          <AppearanceSettings />
+          {role === "parent" && <form action={saveSettings} className="modal-form">
             <label>Family workspace name<input name="familyName" defaultValue={workspaceName} required /></label>
             <label>Monthly interest posting day<input name="postingDay" type="number" min="1" max="28" defaultValue={postingDay} required /><small className="field-help">Choose day 1 through 28. Interest posts automatically to active loans on this day each month.</small></label>
             <div className="invite-note"><ShieldCheck size={16} /> These controls are available only to family administrators.</div>
             {!demoMode && <Link href="/change-password" className="text-link">Change my password</Link>}
             <div className="modal-actions"><button type="button" className="button button-soft" onClick={() => setModal(null)}>Cancel</button><button className="button button-primary">Save settings</button></div>
-          </form>
+          </form>}
         </Modal>
       )}
 

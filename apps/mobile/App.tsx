@@ -1,3 +1,4 @@
+import { useThemedStyles, useTheme, ThemeProvider } from "./theme";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AppState,
@@ -8,8 +9,6 @@ import {
   Modal,
   Platform,
   Pressable,
-  RefreshControl,
-  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -18,7 +17,13 @@ import {
   View,
 } from "react-native";
 import * as SecureStore from "expo-secure-store";
+import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from "react-native-safe-area-context";
 import { FreePlanBanner } from "./components/FreePlanBanner";
+import { FamilyDashboard } from "./components/FamilyDashboard";
+import { WelcomeScreen } from "./components/WelcomeScreen";
+import { AndroidBillingScreen } from "./components/AndroidBillingScreen";
+import { FreeRegistrationScreen } from "./components/FreeRegistrationScreen";
+import type { HomeData } from "./types";
 
 const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? "https://familyloanledger.com").replace(/\/$/, "");
 const TOKEN_KEY = "kinledger.session";
@@ -33,22 +38,6 @@ function todayDate() {
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
 }
 
-type Entry = {
-  id: string;
-  date: string;
-  type: string;
-  description: string;
-  amount: number;
-  rate: number | null;
-  balance: number;
-};
-
-type HomeData = {
-  viewer: { name: string; role: "ADMIN" | "CHILD" };
-  family: { name: string; interestPostingDay: number };
-  advertising?: { showBanner: boolean };
-  accounts: { id: string; name: string; annualRate: number; balance: number; entries: Entry[] }[];
-};
 type NewEntryType = "LOAN" | "PAYMENT" | "ADJUSTMENT";
 
 async function api<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
@@ -67,24 +56,23 @@ async function api<T>(path: string, options: RequestInit = {}, token?: string): 
   return body as T;
 }
 
-function money(value: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
-}
-
-function dateLabel(value: string) {
-  return new Date(`${value}T12:00:00`).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
-
 export default function App() {
+  return <ThemeProvider><ThemedApp /></ThemeProvider>;
+}
+
+function ThemedApp() {
+  const styles = useThemedStyles(lightStyles);
+  const theme = useTheme();
   const [token, setToken] = useState<string | null>(null);
+  const [restoringSession, setRestoringSession] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [mustChangePassword, setMustChangePassword] = useState(false);
+  const [passwordChangeRequested, setPasswordChangeRequested] = useState(false);
+  const [showSignIn, setShowSignIn] = useState(false);
+  const [showRegister, setShowRegister] = useState(false);
+  const [showBilling, setShowBilling] = useState(false);
   const [data, setData] = useState<HomeData | null>(null);
   const [entryAccount, setEntryAccount] = useState<string | null>(null);
   const [entryType, setEntryType] = useState<NewEntryType>("LOAN");
@@ -101,7 +89,7 @@ export default function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [idleWarning, setIdleWarning] = useState(false);
   const [idleRemainingMs, setIdleRemainingMs] = useState(IDLE_TIMEOUT_MS);
-  const lastActivityAt = useRef(Date.now());
+  const lastActivityAt = useRef(0);
   const idleSignOutStarted = useRef(false);
 
   const recordActivity = useCallback(() => {
@@ -116,6 +104,29 @@ export default function App() {
     const result = await api<HomeData>("/api/mobile/home", {}, activeToken);
     setData(result);
   }, []);
+
+  const signOut = useCallback(async () => {
+    try {
+      if (token) await api("/api/auth/logout", { method: "POST" }, token);
+    } catch {
+      // Clear local credentials even if the server cannot be reached; the token still expires within 24 hours.
+    } finally {
+      await SecureStore.deleteItemAsync(TOKEN_KEY);
+      await SecureStore.deleteItemAsync(PASSWORD_CHANGE_KEY);
+      await SecureStore.deleteItemAsync(LAST_ACTIVITY_KEY);
+      setToken(null);
+      setData(null);
+      setMustChangePassword(false);
+      setPasswordChangeRequested(false);
+      setShowSignIn(false);
+      setShowRegister(false);
+      setShowBilling(false);
+      setShowDeletion(false);
+      setEntryAccount(null);
+      setPassword("");
+      setNewPassword("");
+    }
+  }, [token]);
 
   useEffect(() => {
     Promise.all([
@@ -138,7 +149,8 @@ export default function App() {
           setToken(null);
         });
       })
-      .catch(() => setToken(null));
+      .catch(() => setToken(null))
+      .finally(() => setRestoringSession(false));
   }, [loadHome]);
 
   useEffect(() => {
@@ -165,7 +177,7 @@ export default function App() {
       clearInterval(interval);
       appStateSubscription.remove();
     };
-  }, [token]);
+  }, [token, signOut]);
 
   const trackTextInput = (update: (value: string) => void) => (value: string) => {
     recordActivity();
@@ -221,6 +233,7 @@ export default function App() {
         await loadHome(result.token);
       }
       setMustChangePassword(false);
+      setPasswordChangeRequested(false);
       setPassword("");
       setNewPassword("");
     } catch (error) {
@@ -278,23 +291,6 @@ export default function App() {
     }
   }
 
-  async function signOut() {
-    try {
-      if (token) await api("/api/auth/logout", { method: "POST" }, token);
-    } catch {
-      // Clear local credentials even if the server cannot be reached; the token still expires within 24 hours.
-    } finally {
-      await SecureStore.deleteItemAsync(TOKEN_KEY);
-      await SecureStore.deleteItemAsync(PASSWORD_CHANGE_KEY);
-      await SecureStore.deleteItemAsync(LAST_ACTIVITY_KEY);
-      setToken(null);
-      setData(null);
-      setMustChangePassword(false);
-      setPassword("");
-      setNewPassword("");
-    }
-  }
-
   async function requestDeletion() {
     if (!token || !deletionPassword || deletionConfirmation !== "DELETE") {
       Alert.alert("Confirm account deletion", "Enter your password and type DELETE to confirm.");
@@ -341,7 +337,8 @@ export default function App() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} onTouchStartCapture={recordActivity}>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+    <SafeAreaView style={styles.safe} edges={["top", "bottom", "left", "right"]} onTouchStartCapture={recordActivity}>
       <Modal visible={idleWarning && Boolean(token)} transparent animationType="fade" onRequestClose={recordActivity}>
         <View style={styles.idleOverlay}>
           <View style={styles.idleDialog}>
@@ -355,12 +352,14 @@ export default function App() {
           </View>
         </View>
       </Modal>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle={theme.mode === "dark" ? "light-content" : "dark-content"} />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        {deletionComplete ? (
+        {restoringSession ? (
+          <View style={styles.loading}><ActivityIndicator size="large" color={theme.color(GREEN)} /><Text style={styles.body}>Opening your family ledger…</Text></View>
+        ) : deletionComplete ? (
           <View style={styles.deletionContent}>
             <View style={styles.brandMark}><Text style={styles.markText}>F</Text></View>
             <Text style={styles.brand}>Family Loan Ledger</Text>
@@ -389,9 +388,9 @@ export default function App() {
               </Pressable>
             )}
             <Text style={styles.sectionTitle}>Confirm with your current password</Text>
-            <TextInput style={styles.input} value={deletionPassword} onChangeText={trackTextInput(setDeletionPassword)} placeholder="Current password" secureTextEntry autoCapitalize="none" />
+            <TextInput keyboardAppearance={theme.mode} selectionColor={theme.color("#317f37")} placeholderTextColor={theme.color("#718077")} style={styles.input} value={deletionPassword} onChangeText={trackTextInput(setDeletionPassword)} placeholder="Current password" secureTextEntry autoCapitalize="none" />
             <Text style={styles.body}>For immediate deletion, type DELETE below. This cannot be undone.</Text>
-            <TextInput style={styles.input} value={deletionConfirmation} onChangeText={trackTextInput(setDeletionConfirmation)} placeholder="Type DELETE" autoCapitalize="characters" />
+            <TextInput keyboardAppearance={theme.mode} selectionColor={theme.color("#317f37")} placeholderTextColor={theme.color("#718077")} style={styles.input} value={deletionConfirmation} onChangeText={trackTextInput(setDeletionConfirmation)} placeholder="Type DELETE" autoCapitalize="characters" />
             <Pressable style={styles.dangerButton} onPress={requestDeletion} disabled={busy || !deletionPassword || deletionConfirmation !== "DELETE" || hasPendingDeletionRequest}>
               {busy ? <ActivityIndicator color="white" /> : <Text style={styles.buttonText}>{hasPendingDeletionRequest ? "Deletion request pending" : "Delete my account"}</Text>}
             </Pressable>
@@ -403,102 +402,63 @@ export default function App() {
             </Pressable>
             <Text style={styles.footer}>Copyright 2026 JR Studios, LLC</Text>
           </ScrollView>
-        ) : token && data && !mustChangePassword ? (
+        ) : token && data && !mustChangePassword && !passwordChangeRequested ? (
           <>
-          <ScrollView
-            contentContainerStyle={styles.content}
-            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={GREEN} />}
-          >
-            <View style={styles.header}>
-              <View>
-                <Text style={styles.brand}>Family Loan Ledger</Text>
-                <Text style={styles.subtitle}>{data.family.name}</Text>
-              </View>
-              <View style={styles.headerActions}>
-                <Pressable onPress={() => setShowDeletion(true)} accessibilityRole="button">
-                  <Text style={styles.link}>Account &amp; privacy</Text>
-                </Pressable>
-                <Pressable onPress={signOut} accessibilityRole="button">
-                  <Text style={styles.secondaryLink}>Sign out</Text>
-                </Pressable>
-              </View>
-            </View>
-            <Text style={styles.greeting}>Hello, {data.viewer.name}</Text>
-            <Text style={styles.intro}>
-              {data.viewer.role === "ADMIN" ? "Your family loan accounts" : "Your loan account"}
-            </Text>
-
-            {data.accounts.length === 0 ? (
-              <View style={styles.emptyCard}><Text style={styles.body}>No loan accounts to show yet.</Text></View>
-            ) : data.accounts.map((account) => (
-              <View key={account.id} style={styles.accountCard}>
-                <View style={styles.accountTop}>
-                  <View style={styles.flex}>
-                    <Text style={styles.accountName}>{account.name}</Text>
-                    <Text style={styles.rate}>{account.annualRate.toFixed(2)}% annual rate</Text>
-                  </View>
-                  <Text style={styles.balance}>{money(account.balance)}</Text>
-                </View>
-                <Text style={styles.sectionTitle}>Recent activity</Text>
-                {account.entries.length === 0 ? <Text style={styles.body}>No transactions yet.</Text> :
-                  account.entries.slice(0, 8).map((entry) => (
-                    <View key={entry.id} style={styles.entryRow}>
-                      <View style={styles.flex}>
-                        <Text style={styles.entryTitle}>{entry.description || entry.type}</Text>
-                        <Text style={styles.entryMeta}>{entry.type} · {dateLabel(entry.date)}</Text>
+            <FamilyDashboard
+              data={data}
+              apiUrl={API_URL}
+              refreshing={refreshing}
+              refresh={refresh}
+              request={(path, options) => api(path, options, token)}
+              onAddEntry={(accountId) => { setEntryDate(todayDate()); setEntryAccount(accountId); }}
+              onPrivacy={() => setShowDeletion(true)}
+              onChangePassword={() => setPasswordChangeRequested(true)}
+              onBilling={() => setShowBilling(true)}
+              onSignOut={signOut}
+              recordActivity={recordActivity}
+              banner={data.viewer.role === "ADMIN" && data.advertising?.showBanner === true ? <FreePlanBanner key={token} /> : undefined}
+            />
+            {Platform.OS === "android" && showBilling && data.viewer.role === "ADMIN" && <Modal visible animationType="slide" onRequestClose={() => undefined}>
+              <SafeAreaProvider><SafeAreaView style={styles.safe} onTouchStartCapture={recordActivity}>
+                <AndroidBillingScreen key={token} request={(path, options) => api(path, options, token)} onChanged={refresh} onClose={() => setShowBilling(false)} />
+              </SafeAreaView></SafeAreaProvider>
+            </Modal>}
+            <Modal visible={entryAccount !== null} animationType="slide" onRequestClose={() => { if (!busy) setEntryAccount(null); }}>
+              <SafeAreaProvider>
+                <SafeAreaView style={styles.safe} onTouchStartCapture={recordActivity}>
+                  <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+                    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+                      <Pressable accessibilityRole="button" onPress={() => setEntryAccount(null)} disabled={busy} style={styles.cancelButton}><Text style={styles.link}>← Back to account</Text></Pressable>
+                      <Text style={styles.authTitle}>New ledger entry</Text>
+                      <Text style={styles.intro}>{data.accounts.find((item) => item.id === entryAccount)?.name}</Text>
+                      <View style={styles.typeRow}>
+                        {(["LOAN", "PAYMENT", "ADJUSTMENT"] as const).map((type) => (
+                          <Pressable key={type} accessibilityRole="button" accessibilityState={{ selected: entryType === type }} onPress={() => setEntryType(type)} style={[styles.typeButton, entryType === type && styles.typeButtonSelected]}>
+                            <Text style={[styles.typeText, entryType === type && styles.typeTextSelected]}>{type === "LOAN" ? "Loan" : type === "PAYMENT" ? "Payment" : "Adjustment"}</Text>
+                          </Pressable>
+                        ))}
                       </View>
-                      <Text style={styles.entryAmount}>{money(entry.amount)}</Text>
-                    </View>
-                  ))}
-                {data.viewer.role === "ADMIN" && (
-                  <>
-                    <Pressable
-                      style={styles.addButton}
-                      onPress={() => setEntryAccount(entryAccount === account.id ? null : account.id)}
-                      accessibilityRole="button"
-                    >
-                      <Text style={styles.addButtonText}>{entryAccount === account.id ? "Close entry form" : "+ Add loan or payment"}</Text>
-                    </Pressable>
-                    {entryAccount === account.id && (
-                      <View style={styles.entryForm}>
-                        <Text style={styles.sectionTitle}>New ledger entry</Text>
-                        <View style={styles.typeRow}>
-                          {(["LOAN", "PAYMENT", "ADJUSTMENT"] as const).map((type) => (
-                            <Pressable
-                              key={type}
-                              onPress={() => setEntryType(type)}
-                              style={[styles.typeButton, entryType === type && styles.typeButtonSelected]}
-                            >
-                              <Text style={[styles.typeText, entryType === type && styles.typeTextSelected]}>
-                                {type === "LOAN" ? "Loan" : type === "PAYMENT" ? "Payment" : "Adjustment"}
-                              </Text>
-                            </Pressable>
-                          ))}
-                        </View>
-                        <TextInput style={styles.input} value={entryAmount} onChangeText={trackTextInput(setEntryAmount)} placeholder={entryType === "ADJUSTMENT" ? "Amount (negative allowed)" : "Amount in dollars"} keyboardType="decimal-pad" />
-                        <TextInput style={styles.input} value={entryDescription} onChangeText={trackTextInput(setEntryDescription)} placeholder="Description" />
-                        <TextInput style={styles.input} value={entryDate} onChangeText={trackTextInput(setEntryDate)} placeholder="Effective date (YYYY-MM-DD)" autoCapitalize="none" />
-                        <Pressable style={styles.button} onPress={() => saveEntry(account.id)} disabled={busy}>
-                          {busy ? <ActivityIndicator color="white" /> : <Text style={styles.buttonText}>Save entry</Text>}
-                        </Pressable>
-                      </View>
-                    )}
-                  </>
-                )}
-              </View>
-            ))}
-            <Text style={styles.footer}>Pull down to refresh your ledger.</Text>
-            <Text style={styles.footer}>Copyright 2026 JR Studios, LLC</Text>
-          </ScrollView>
-          {data.viewer.role === "ADMIN" && data.advertising?.showBanner === true && <FreePlanBanner key={token} />}
+                      <Text style={styles.fieldLabel}>Amount</Text>
+                      <TextInput keyboardAppearance={theme.mode} selectionColor={theme.color("#317f37")} placeholderTextColor={theme.color("#718077")} accessibilityLabel="Amount" style={styles.input} value={entryAmount} onChangeText={trackTextInput(setEntryAmount)} placeholder={entryType === "ADJUSTMENT" ? "Amount (negative allowed)" : "Amount in dollars"} keyboardType={entryType === "ADJUSTMENT" ? "numbers-and-punctuation" : "decimal-pad"} />
+                      <Text style={styles.fieldLabel}>Description</Text>
+                      <TextInput keyboardAppearance={theme.mode} selectionColor={theme.color("#317f37")} placeholderTextColor={theme.color("#718077")} accessibilityLabel="Description" style={styles.input} value={entryDescription} onChangeText={trackTextInput(setEntryDescription)} placeholder="Description" />
+                      <Text style={styles.fieldLabel}>Effective date</Text>
+                      <TextInput keyboardAppearance={theme.mode} selectionColor={theme.color("#317f37")} placeholderTextColor={theme.color("#718077")} accessibilityLabel="Effective date" style={styles.input} value={entryDate} onChangeText={trackTextInput(setEntryDate)} placeholder="YYYY-MM-DD" autoCapitalize="none" />
+                      <Pressable accessibilityRole="button" style={styles.button} onPress={() => entryAccount && saveEntry(entryAccount)} disabled={busy}>{busy ? <ActivityIndicator color="white" /> : <Text style={styles.buttonText}>Save entry</Text>}</Pressable>
+                    </ScrollView>
+                  </KeyboardAvoidingView>
+                </SafeAreaView>
+              </SafeAreaProvider>
+            </Modal>
           </>
-        ) : mustChangePassword ? (
+        ) : mustChangePassword || passwordChangeRequested ? (
           <ScrollView contentContainerStyle={styles.authContent} keyboardShouldPersistTaps="handled">
+            {!mustChangePassword && <Pressable accessibilityRole="button" onPress={() => { setPasswordChangeRequested(false); setPassword(""); setNewPassword(""); }} style={styles.cancelButton}><Text style={styles.link}>← Back to account</Text></Pressable>}
             <Text style={styles.brand}>Family Loan Ledger</Text>
             <Text style={styles.authTitle}>Choose a new password</Text>
-            <Text style={styles.intro}>Your temporary password must be replaced before you continue.</Text>
-            <TextInput style={styles.input} value={password} onChangeText={trackTextInput(setPassword)} placeholder="Temporary password" secureTextEntry autoCapitalize="none" />
-            <TextInput style={styles.input} value={newPassword} onChangeText={trackTextInput(setNewPassword)} placeholder="New password (12+ characters)" secureTextEntry autoCapitalize="none" />
+            <Text style={styles.intro}>{mustChangePassword ? "Your temporary password must be replaced before you continue." : "Enter your current password and choose a new one."}</Text>
+            <TextInput keyboardAppearance={theme.mode} selectionColor={theme.color("#317f37")} placeholderTextColor={theme.color("#718077")} accessibilityLabel="Current password" style={styles.input} value={password} onChangeText={trackTextInput(setPassword)} placeholder={mustChangePassword ? "Temporary password" : "Current password"} secureTextEntry autoCapitalize="none" />
+            <TextInput keyboardAppearance={theme.mode} selectionColor={theme.color("#317f37")} placeholderTextColor={theme.color("#718077")} style={styles.input} value={newPassword} onChangeText={trackTextInput(setNewPassword)} placeholder="New password (12+ characters)" secureTextEntry autoCapitalize="none" />
             <Pressable style={styles.button} onPress={updatePassword} disabled={busy}>
               {busy ? <ActivityIndicator color="white" /> : <Text style={styles.buttonText}>Save new password</Text>}
             </Pressable>
@@ -506,50 +466,32 @@ export default function App() {
             <Text style={styles.footer}>Copyright 2026 JR Studios, LLC</Text>
           </ScrollView>
         ) : token && !data ? (
-          <View style={styles.loading}><ActivityIndicator size="large" color={GREEN} /><Text style={styles.body}>Loading your family…</Text></View>
+          <View style={styles.loading}><ActivityIndicator size="large" color={theme.color(GREEN)} /><Text style={styles.body}>Loading your family…</Text></View>
+        ) : showRegister && Platform.OS === "android" ? (
+          <FreeRegistrationScreen apiUrl={API_URL} onBack={() => setShowRegister(false)} onCreated={(createdEmail) => { setEmail(createdEmail); setShowRegister(false); setShowSignIn(true); }} />
         ) : (
-          <ScrollView contentContainerStyle={styles.authContent} keyboardShouldPersistTaps="handled">
-            <View style={styles.brandMark}><Text style={styles.markText}>F</Text></View>
-            <Text style={styles.brand}>Family Loan Ledger</Text>
-            <Text style={styles.authTitle}>Family loans, clearly managed.</Text>
-            <Text style={styles.intro}>Sign in to see your family loan ledger.</Text>
-            <TextInput style={styles.input} value={email} onChangeText={trackTextInput(setEmail)} placeholder="Email address" keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
-            <TextInput style={styles.input} value={password} onChangeText={trackTextInput(setPassword)} placeholder="Password" secureTextEntry autoCapitalize="none" autoComplete="password" onSubmitEditing={signIn} />
-            <Pressable style={styles.button} onPress={signIn} disabled={busy || !email || !password}>
-              {busy ? <ActivityIndicator color="white" /> : <Text style={styles.buttonText}>Sign in</Text>}
-            </Pressable>
-            <Text style={styles.footer}>Private access for your family.</Text>
-            <Pressable
-              onPress={() => API_URL && Linking.openURL(`${API_URL}/privacy`)}
-              style={styles.centerLink}
-              accessibilityRole="link"
-            >
-              <Text style={styles.link}>Privacy notice</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => API_URL && Linking.openURL(`${API_URL}/terms`)}
-              style={styles.centerLink}
-              accessibilityRole="link"
-            >
-              <Text style={styles.link}>Terms of Service</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => API_URL && Linking.openURL(`${API_URL}/delete-account`)}
-              style={styles.centerLink}
-              accessibilityRole="link"
-            >
-              <Text style={styles.link}>Request account deletion</Text>
-            </Pressable>
-            <Text style={styles.footer}>Copyright 2026 JR Studios, LLC</Text>
-          </ScrollView>
+          <WelcomeScreen
+            apiUrl={API_URL}
+            signInPage={showSignIn}
+            onShowSignIn={() => setShowSignIn(true)}
+            onShowRegister={() => setShowRegister(true)}
+            onBack={() => setShowSignIn(false)}
+            email={email}
+            password={password}
+            onEmailChange={trackTextInput(setEmail)}
+            onPasswordChange={trackTextInput(setPassword)}
+            signIn={signIn}
+            busy={busy}
+          />
         )}
       </KeyboardAvoidingView>
     </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#f6f7f3" },
+const lightStyles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: "#f6f7f3", paddingTop: 8, paddingBottom: 8 },
   idleOverlay: { flex: 1, backgroundColor: "rgba(12, 26, 18, 0.54)", justifyContent: "center", padding: 22 },
   idleDialog: { backgroundColor: "#fff", borderRadius: 20, padding: 24, gap: 14 },
   idleTitle: { color: "#173c2a", fontSize: 22, fontWeight: "800" },
@@ -568,7 +510,9 @@ const styles = StyleSheet.create({
   rate: { color: "#718077", fontSize: 12, marginTop: 5 },
   balance: { color: GREEN, fontSize: 21, fontWeight: "800", marginLeft: 8 },
   sectionTitle: { color: "#526258", fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.8, marginTop: 17, marginBottom: 5 },
-  entryRow: { flexDirection: "row", alignItems: "center", paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#f0f2ee" },
+  entryRow: { flexDirection: "row", alignItems: "center", paddingVertical: 12, paddingHorizontal: 10, borderRadius: 10, marginTop: 5, borderWidth: 1, borderColor: "#f0f2ee" },
+  entryPayment: { backgroundColor: "#eaf5ff", borderColor: "#cfe4f7" },
+  entryLoan: { backgroundColor: "#fff0f0", borderColor: "#f1d0d0" },
   entryTitle: { color: "#29382e", fontSize: 14, fontWeight: "600" },
   entryMeta: { color: "#78847d", fontSize: 12, marginTop: 4 },
   entryAmount: { color: "#29382e", fontSize: 14, fontWeight: "700", marginLeft: 8 },
@@ -589,6 +533,7 @@ const styles = StyleSheet.create({
   markText: { color: "#fff", fontSize: 29, fontWeight: "800" },
   authTitle: { color: "#1c2b22", fontSize: 27, lineHeight: 34, fontWeight: "700", marginTop: 34 },
   input: { backgroundColor: "#fff", borderColor: "#dfe5dd", borderWidth: 1, borderRadius: 13, paddingHorizontal: 15, paddingVertical: 15, fontSize: 15, color: "#1c2b22", marginBottom: 12 },
+  fieldLabel: { color: "#29382e", fontSize: 13, fontWeight: "600", marginBottom: 8 },
   button: { minHeight: 52, alignItems: "center", justifyContent: "center", backgroundColor: GREEN, borderRadius: 14, marginTop: 4 },
   buttonText: { color: "#fff", fontSize: 15, fontWeight: "700" },
   centerLink: { alignSelf: "center", padding: 16 },

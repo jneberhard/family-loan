@@ -1,5 +1,7 @@
+import { useThemedStyles, useTheme } from "../theme";
 import { useEffect, useState } from "react";
-import { Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { adAgeGroup } from "../ad-age";
 
 type AdsSdk = typeof import("react-native-google-mobile-ads");
 const BANNER_IDS = {
@@ -28,6 +30,46 @@ async function initialize(sdk: AdsSdk) {
 
 // Mounted only after server confirmation of a free-plan ADMIN. No family or ledger data goes to ads.
 export function FreePlanBanner() {
+  const styles = useThemedStyles(lightStyles);
+  const theme = useTheme();
+  const [age, setAge] = useState<"unknown" | "adult" | "minor" | "skipped">("unknown");
+  const [year, setYear] = useState("");
+  const [month, setMonth] = useState("");
+  const [day, setDay] = useState("");
+  const [error, setError] = useState("");
+
+  // The Android audience includes children. Do not mount the SDK component until
+  // the current signed-in admin has completed a neutral age screen. App.tsx keys
+  // this component by session token, so sign-out/account changes reset the result.
+  if (Platform.OS === "android" && age === "unknown") {
+    const finish = (skip: boolean) => {
+      try {
+        const group = skip ? "skipped" : adAgeGroup(year, month, day);
+        setYear(""); setMonth(""); setDay(""); setError("");
+        setAge(group);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Enter a valid date of birth.");
+      }
+    };
+    return <View style={styles.ageCard}>
+      <Text style={styles.ageTitle}>Age preferences</Text>
+      <Text style={styles.ageBody}>Enter your date of birth to set age-appropriate advertising preferences for this session. This date stays on your device and is discarded after this check. You can skip and continue using your ledger.</Text>
+      <View style={styles.dateRow}>
+        <TextInput keyboardAppearance={theme.mode} selectionColor={theme.color("#317f37")} placeholderTextColor={theme.color("#718077")} accessibilityLabel="Birth month" placeholder="MM"  keyboardType="number-pad" maxLength={2} value={month} onChangeText={setMonth} style={styles.dateInput} />
+        <TextInput keyboardAppearance={theme.mode} selectionColor={theme.color("#317f37")} placeholderTextColor={theme.color("#718077")} accessibilityLabel="Birth day" placeholder="DD"  keyboardType="number-pad" maxLength={2} value={day} onChangeText={setDay} style={styles.dateInput} />
+        <TextInput keyboardAppearance={theme.mode} selectionColor={theme.color("#317f37")} placeholderTextColor={theme.color("#718077")} accessibilityLabel="Birth year" placeholder="YYYY"  keyboardType="number-pad" maxLength={4} value={year} onChangeText={setYear} style={[styles.dateInput, styles.yearInput]} />
+      </View>
+      {!!error && <Text accessibilityRole="alert" style={styles.ageError}>{error}</Text>}
+      <Pressable accessibilityRole="button" onPress={() => finish(false)} style={styles.ageContinue}><Text style={styles.ageContinueText}>Continue</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={() => finish(true)} style={styles.privacy}><Text style={styles.privacyText}>Skip for this session</Text></Pressable>
+    </View>;
+  }
+  if (Platform.OS === "android" && age !== "adult") return null;
+  return <ConsentedBanner />;
+}
+
+function ConsentedBanner() {
+  const styles = useThemedStyles(lightStyles);
   const [sdk, setSdk] = useState<AdsSdk | null>(null);
   const [ready, setReady] = useState(false);
   const [privacyRequired, setPrivacyRequired] = useState(false);
@@ -98,7 +140,16 @@ export function FreePlanBanner() {
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
+  ageCard: { marginVertical: 12, padding: 16, gap: 10, borderWidth: 1, borderColor: "#dce3da", borderRadius: 14, backgroundColor: "#f6f7f3" },
+  ageTitle: { fontSize: 17, fontWeight: "700", color: "#215c43" },
+  ageBody: { fontSize: 13, lineHeight: 20, color: "#425449" },
+  dateRow: { flexDirection: "row", gap: 10 },
+  dateInput: { flex: 1, minHeight: 48, borderWidth: 1, borderColor: "#9baa9e", borderRadius: 8, padding: 12, color: "#203347", backgroundColor: "white", fontSize: 16 },
+  yearInput: { flex: 1.4 },
+  ageError: { color: "#9d2424", fontSize: 13 },
+  ageContinue: { minHeight: 48, borderRadius: 8, backgroundColor: "#215c43", alignItems: "center", justifyContent: "center", padding: 10 },
+  ageContinueText: { color: "white", fontWeight: "700" },
   container: { alignItems: "center", paddingVertical: 12, gap: 6, borderTopWidth: 1, borderTopColor: "#dce3da", backgroundColor: "#f6f7f3" },
   label: { fontSize: 10, color: "#667568" },
   privacy: { padding: 10 },

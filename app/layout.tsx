@@ -34,7 +34,8 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" data-scroll-behavior="smooth">
+    <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: `(()=>{const apply=()=>{try{document.documentElement.dataset.theme=localStorage.getItem('kinledger.appearance')==='dark'?'dark':'light'}catch{}};apply();window.addEventListener('storage',apply)})()` }} /></head>
       <body className={`${manrope.variable} ${newsreader.variable}`}><a className="skip-link" href="#main-content">Skip to main content</a>{children}</body>
     </html>
   );
