@@ -5,5 +5,5 @@ export type HomeData = {
   viewer: { name: string; role: "ADMIN" | "CHILD" };
   family: { name: string; interestPostingDay: number };
   advertising?: { showBanner: boolean };
-  accounts: { id: string; name: string; annualRate: number; balance: number; entries: Entry[] }[];
+  accounts: { id: string; name: string; email?: string; annualRate: number; balance: number; entries: Entry[] }[];
 };

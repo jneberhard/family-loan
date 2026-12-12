@@ -59,6 +59,7 @@ export async function GET() {
           return {
             id: account.id,
             name: account.name,
+            email: account.email,
             annualRate: Number(account.annualRate),
             balance: ledger.at(-1)?.balance ?? 0,
             entries: ledger.reverse(),

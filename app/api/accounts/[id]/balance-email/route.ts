@@ -30,6 +30,7 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
     if (!account) return NextResponse.json({ error: "Child account not found." }, { status: 404 });
     if (!(await isAccountVisibleOnCurrentPlan(session.familyId, id))) return NextResponse.json({ error: "Child account not found." }, { status: 404 });
 
+    if (!account.email) return NextResponse.json({ error: "Add an email address to this child account before sending balance emails." }, { status: 400 });
     const balance = balanceOf(account.transactions);
     const asOf = new Intl.DateTimeFormat("en-US", {
       dateStyle: "long",
@@ -91,11 +92,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     const current = await prisma.loanAccount.findFirst({
       where: { id, familyId: session.familyId, deletedAt: null },
-      select: { id: true, balanceReminderDay: true },
+      select: { id: true, email: true, balanceReminderDay: true },
     });
     if (!current) return NextResponse.json({ error: "Child account not found." }, { status: 404 });
     if (!(await isAccountVisibleOnCurrentPlan(session.familyId, id))) return NextResponse.json({ error: "Child account not found." }, { status: 404 });
 
+    if (reminderDay !== null && !current.email) return NextResponse.json({ error: "Add an email address before scheduling balance reminders." }, { status: 400 });
     const updated = await prisma.$transaction(async (tx) => {
       const account = await tx.loanAccount.update({
         where: { id },

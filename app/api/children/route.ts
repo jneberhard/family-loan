@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
+import { Prisma } from "@prisma/client";
 import { writeAudit } from "@/lib/audit";
 import { getFamilyLimits } from "@/lib/billing";
 import { prisma } from "@/lib/prisma";
@@ -15,11 +16,17 @@ export async function POST(request: Request) {
       return rateLimitResponse(Math.max(!ipLimit.allowed ? ipLimit.retryAfterSeconds : 0, !adminLimit.allowed ? adminLimit.retryAfterSeconds : 0));
     }
     const body = await request.json();
-    const { name, email, relationship = "Child", annualRate, temporaryPassword } = body;
-    if (!name || !email || annualRate === undefined || !temporaryPassword) {
+    const { relationship = "Child", annualRate } = body;
+    const name = String(body.name ?? "").trim();
+    const email = String(body.email ?? "").trim().toLowerCase();
+    const temporaryPassword = String(body.temporaryPassword ?? "");
+    if (!name || annualRate === undefined) {
       return NextResponse.json({ error: "Missing required fields." }, { status: 400 });
     }
-    if (String(temporaryPassword).length < 12) {
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return NextResponse.json({ error: "Enter a valid email address or leave it blank." }, { status: 400 });
+    }
+    if (email && temporaryPassword.length < 12) {
       return NextResponse.json({ error: "Temporary password must be at least 12 characters." }, { status: 400 });
     }
     const rate = Number(annualRate);
@@ -37,7 +44,7 @@ export async function POST(request: Request) {
           throw new Error(maxChildAccounts === 1 ? "FREE_CHILD_LIMIT" : "PAID_CHILD_LIMIT");
         }
       }
-      const user = await tx.user.create({
+      const user = email ? await tx.user.create({
         data: {
           name,
           email: String(email).toLowerCase().trim(),
@@ -46,7 +53,7 @@ export async function POST(request: Request) {
           familyId: session.familyId,
           mustChangePassword: true,
         },
-      });
+      }) : null;
       const created = await tx.loanAccount.create({
         data: {
           name,
@@ -54,7 +61,7 @@ export async function POST(request: Request) {
           relationship,
           annualRate: rate,
           familyId: session.familyId,
-          childUserId: user.id,
+          childUserId: user?.id,
         },
       });
       await writeAudit(tx, {
@@ -71,6 +78,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json(account, { status: 201 });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json({ error: "An account already uses that email address." }, { status: 409 });
+    }
     const message = error instanceof Error ? error.message : "";
     if (message === "FREE_CHILD_LIMIT") return NextResponse.json({ error: "The free plan includes one child account. Upgrade the family plan to add more." }, { status: 402 });
     if (message === "PAID_CHILD_LIMIT") return NextResponse.json({ error: "The family plan includes up to 10 child loan accounts. Remove an account before adding another." }, { status: 409 });

@@ -37,6 +37,7 @@ export async function GET(request: Request) {
     where: {
       deletedAt: null,
       balanceReminderDay: today.day,
+      email: { not: "" },
       childUser: { deletedAt: null },
     },
     select: {

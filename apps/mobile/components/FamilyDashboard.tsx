@@ -187,7 +187,7 @@ export function FamilyDashboard(props: Props) {
         <View style={s.actions}>
           {admin && button("plus", "Add entry", addEntry, "primary")}
           {button("download", "Export", exportLedger)}
-          {admin && button("mail", "Email balance", () => openPanel("email"))}
+          {admin && account.email && button("mail", "Email balance", () => openPanel("email"))}
           {admin && button("settings", "Change APR", () => openPanel("rate"))}
           {admin && button("dollar-sign", "Calculate interest", () => openPanel("interest"), "gold")}
         </View>
@@ -266,7 +266,7 @@ export function FamilyDashboard(props: Props) {
         {panel === "rate" && <><Text style={s.description}>Set an effective-dated APR for {account?.name}.</Text>{input("apr", "Annual percentage rate (%)", false, true)}{input("date", "Effective date (YYYY-MM-DD)")}</>}
         {panel === "interest" && <><Text style={s.description}>Interest starts after the latest posting or the first transaction. Review the period before posting a new interest entry.</Text><Text style={s.fieldLabel}>Period starts {dateLabel(periodStart)}</Text>{input("periodEnd", "Period end (YYYY-MM-DD)")}<Text style={s.metricValue}>{account && /^\d{4}-\d{2}-\d{2}$/.test(fields.periodEnd ?? "") ? money(calculateAprInterest(account.entries, account.annualRate, periodStart, fields.periodEnd).total) : "—"}</Text><Text style={s.description}>Posting adds interest to the ledger balance.</Text></>}
         {panel === "email" && <><Text style={s.description}>Send {account?.name}’s current balance of {money(account?.balance ?? 0)} to the email address saved on this account.</Text><Text style={s.muted}>Only this account’s balance and APR are included.</Text></>}
-        {(panel === "child" || panel === "parent") && <>{input("memberName", "Full name")}{input("email", "Email address")}{input("temporaryPassword", "Temporary password (12+ characters)", true)}{panel === "child" && input("apr", "Annual percentage rate (%)", false, true)}<Text style={s.description}>They’ll be asked to change their temporary password on first sign-in. Your plan’s account limits apply.</Text></>}
+        {(panel === "child" || panel === "parent") && <>{input("memberName", "Full name")}{input("email", panel === "child" ? "Email address (optional)" : "Email address")}{(panel === "parent" || fields.email?.trim()) && input("temporaryPassword", "Temporary password (12+ characters)", true)}{panel === "child" && input("apr", "Annual percentage rate (%)", false, true)}<Text style={s.description}>{panel === "child" && !fields.email?.trim() ? "No email needed. You manage this ledger and can show it to your child from your account." : "They’ll change their temporary password on first sign-in."} Your plan’s account limits apply.</Text></>}
         {panel === "contact" && <>{input("email", "Your email address")}{input("message", "Message (20–5,000 characters)")}</>}
         {panel && !["accounts", "access", "account"].includes(panel) && (panel !== "settings" || admin) && <Pressable accessibilityRole="button" disabled={busy} onPress={savePanel} style={[s.submit, busy && s.disabled]}><Text style={s.submitText}>{busy ? "Please wait…" : panel === "email" ? "Send balance email" : panel === "interest" ? "Post interest" : panel === "contact" ? "Send message" : "Save changes"}</Text></Pressable>}
       </ScrollView></KeyboardAvoidingView></SafeAreaView></SafeAreaProvider>

@@ -1,6 +1,7 @@
 "use client";
 
 import { AppearanceSettings } from "@/components/appearance-settings";
+import { ChildLoginFields } from "@/components/child-login-fields";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -458,7 +459,7 @@ export function DemoDashboard({
       id,
       name,
       initials: name.split(" ").map((part) => part[0]).join("").slice(0, 2).toUpperCase(),
-      email: String(formData.get("email")),
+      email: String(formData.get("email") ?? "").trim().toLowerCase(),
       purpose: String(formData.get("purpose")),
       rate: Number(formData.get("rate")),
       accent: "#81C784",
@@ -976,7 +977,7 @@ export function DemoDashboard({
                   <KeyRound size={17} /> Change password
                 </Link>
               )}
-              {role === "parent" && <button className="button button-soft" onClick={() => setModal("balanceEmail")}><Mail size={17} /> Email balance</button>}
+              {role === "parent" && selected.email && <button className="button button-soft" onClick={() => setModal("balanceEmail")}><Mail size={17} /> Email balance</button>}
               {role === "parent" && <button className="button button-soft" onClick={() => setModal("rate")}><Settings size={17} /> Change APR</button>}
               {role === "parent" && <button className="button button-gold" onClick={() => setModal("interest")}><CircleDollarSign size={17} /> Calculate interest</button>}
             </div>
@@ -1228,14 +1229,13 @@ export function DemoDashboard({
       )}
 
       {modal === "child" && (
-        <Modal title="Add a child account" subtitle="Create their ledger and invite them to a read-only view." onClose={() => setModal(null)}>
+        <Modal title="Add a child account" subtitle="Create a ledger with or without a child sign-in." onClose={() => setModal(null)}>
           <form action={addChild} className="modal-form">
             <label>Full name<input name="name" placeholder="Alex Bennett" required /></label>
-            <label>Email address<input name="email" type="email" placeholder="alex@example.com" required /></label>
+            <ChildLoginFields demoMode={demoMode} />
             <label>Loan purpose<input name="purpose" placeholder="Home renovation" required /></label>
             <label>Annual interest rate (%)<input name="rate" type="number" min="0" step="0.001" defaultValue="3.75" required /></label>
-            {!demoMode && <label>Temporary password<PasswordInput name="temporaryPassword" minLength={12} placeholder="12+ characters" required /></label>}
-            <div className="invite-note"><LockKeyhole size={16} /> The child will only see their own account and cannot make changes.</div>
+            <div className="invite-note"><LockKeyhole size={16} /> With email, the child can sign in to view only their own account. Without email, show them the ledger from your parent account.</div>
             <div className="modal-actions"><button type="button" className="button button-soft" onClick={() => setModal(null)}>Cancel</button><button className="button button-primary">Create account</button></div>
           </form>
         </Modal>
@@ -1245,9 +1245,8 @@ export function DemoDashboard({
         <Modal title="Edit child account" subtitle="Update the child's profile or issue a replacement temporary password." onClose={() => { setEditingChild(null); setModal("access"); }}>
           <form action={updateChildAccount} className="modal-form">
             <label>Full name<input name="name" defaultValue={editingChild.name} required /></label>
-            <label>Email address<input name="email" type="email" defaultValue={editingChild.email} required /></label>
+            <ChildLoginFields initialEmail={editingChild.email} demoMode={demoMode} />
             <label>Loan purpose<input name="purpose" defaultValue={editingChild.purpose} required /></label>
-            {!demoMode && <label>Replacement temporary password <small className="field-help">Optional. If entered, the child must change it at their next sign-in.</small><PasswordInput name="temporaryPassword" minLength={12} placeholder="Leave blank to keep current password" /></label>}
             <div className="modal-actions">
               <button type="button" className="button button-danger" onClick={() => removeChildAccount(editingChild)}><Trash2 size={16} /> Remove child</button>
               <button type="button" className="button button-soft" onClick={() => { setEditingChild(null); setModal("access"); }}>Cancel</button>
@@ -1297,9 +1296,9 @@ export function DemoDashboard({
             {children.map((child) => (
               <div className="access-row" key={child.id}>
                 <i style={{ background: `${child.accent}22`, color: "var(--green-dark)" }}>{child.initials}</i>
-                <span><strong>{child.name}</strong><small>{child.email}</small></span>
+                <span><strong>{child.name}</strong><small>{child.email || "No child sign-in · parent managed"}</small></span>
                 <div className="access-row-controls">
-                  <b><LockKeyhole size={13} /> Read only</b>
+                  <b><LockKeyhole size={13} /> {child.email ? "Read only" : "Parent managed"}</b>
                   <div className="access-row-actions">
                     <button onClick={() => { setEditingChild(child); setModal("editChild"); }} aria-label={`Edit ${child.name}`}><Pencil size={14} /> Edit</button>
                     <button className="danger" onClick={() => removeChildAccount(child)} aria-label={`Remove ${child.name}`}><Trash2 size={14} /> Remove</button>
