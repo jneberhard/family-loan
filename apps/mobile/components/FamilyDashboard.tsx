@@ -10,6 +10,7 @@ import { calculateAprInterest } from "../../../lib/finance";
 import type { Entry, HomeData } from "../types";
 import { LedgerEntryEditor } from "./LedgerEntryEditor";
 import familyLogo from "../assets/icon.png";
+import { PAYPAL_PAYMENT_URL, parentEmailUrl } from "../../../lib/child-actions";
 
 type Icon = React.ComponentProps<typeof Feather>["name"];
 type Panel = "accounts" | "access" | "settings" | "rate" | "interest" | "email" | "child" | "parent" | "account" | "contact" | null;
@@ -185,12 +186,15 @@ export function FamilyDashboard(props: Props) {
         <Text style={s.heading}>{account.name}</Text>
         <Text style={s.muted}>{data.family.name}</Text>
         <View style={s.actions}>
+          {!admin && button("credit-card", "Make a Payment", () => { void Linking.openURL(PAYPAL_PAYMENT_URL).catch(() => Alert.alert("Unable to open PayPal", "Visit paypal.com in your browser to make a payment.")); }, "primary")}
+          {!admin && data.family.parentEmail && button("mail", "Email Parent", () => { void Linking.openURL(parentEmailUrl(data.family.parentEmail!, account.name)).catch(() => Alert.alert("Unable to open email", `Set up an email app or email your parent at ${data.family.parentEmail}.`)); })}
           {admin && button("plus", "Add entry", addEntry, "primary")}
           {button("download", "Export", exportLedger)}
           {admin && account.email && button("mail", "Email balance", () => openPanel("email"))}
           {admin && button("settings", "Change APR", () => openPanel("rate"))}
           {admin && button("dollar-sign", "Calculate interest", () => openPanel("interest"), "gold")}
         </View>
+        {!admin && <Text style={s.muted}>Sign in to PayPal and choose the recipient and amount. Confirm the recipient with your parent. Ask your parent to record the payment in your ledger. Email Parent opens an editable draft for payment updates, money requests, or questions.</Text>}
         <View style={s.metric}><View style={s.metricIcon}><Feather name="credit-card" color={theme.color(green)} size={22} /></View><View style={s.flex}><Text style={s.muted}>Current balance</Text><Text style={s.metricValue}>{money(account.balance)}</Text><Text style={s.metricNote}>{money(repaid)} repaid</Text></View></View>
         <View style={s.metric}><View style={s.metricIcon}><Feather name="dollar-sign" color={theme.color("#5caa69")} size={23} /></View><View style={s.flex}><Text style={s.muted}>APR interest rate</Text><Text style={s.metricValue}>{account.annualRate.toFixed(2)}% APR</Text><Text style={s.metricNote}>Accrued daily at APR ÷ 365</Text></View></View>
         <View style={s.metric}><View style={[s.metricIcon, s.goldIcon]}><Feather name="calendar" color={theme.color("#ac8c23")} size={22} /></View><View style={s.flex}><Text style={s.muted}>Next interest posting</Text><Text style={s.metricValue}>{dateLabel(periodEnd)}</Text>{admin ? <Pressable accessibilityRole="button" onPress={() => openPanel("settings")} style={s.inlineLink}><Feather name="edit-2" color={theme.color(green)} size={12} /><Text style={s.link}>Change posting day</Text></Pressable> : <Text style={s.metricNote}>Admin-selected monthly date</Text>}</View></View>

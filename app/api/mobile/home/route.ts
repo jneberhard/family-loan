@@ -14,7 +14,7 @@ export async function GET() {
     const family = session.familyId
       ? await prisma.family.findUnique({
           where: { id: session.familyId },
-          select: { name: true, interestPostingDay: true, plan: true, billingStatus: true, subscriptionPeriodEnd: true },
+          select: { name: true, interestPostingDay: true, plan: true, billingStatus: true, subscriptionPeriodEnd: true, users: { where: { role: "ADMIN", deletedAt: null }, select: { email: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 1 } },
         })
       : null;
     const accounts = await prisma.loanAccount.findMany({
@@ -35,7 +35,7 @@ export async function GET() {
     return NextResponse.json(
       {
         viewer: { name: session.name, role: session.role },
-        family: { name: family?.name ?? "Family workspace", interestPostingDay: family?.interestPostingDay ?? 1 },
+        family: { name: family?.name ?? "Family workspace", interestPostingDay: family?.interestPostingDay ?? 1, parentEmail: family?.users[0]?.email ?? null },
         advertising: { showBanner: shouldShowMobileAds(session.role, family) },
         accounts: accounts.map((account) => {
           const entries: LedgerItem[] = account.transactions.map((entry) => ({

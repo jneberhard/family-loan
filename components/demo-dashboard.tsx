@@ -45,6 +45,7 @@ import { calculateAprInterest, calculateRunningLedger, type LedgerItem } from "@
 import { PasswordInput } from "@/components/password-input";
 import { useModalFocus } from "@/components/use-modal-focus";
 import { ContactModal } from "@/components/contact-form";
+import { PAYPAL_PAYMENT_URL, parentEmailUrl } from "@/lib/child-actions";
 
 const mobileQuery = "(max-width: 800px)";
 function subscribeToViewport(callback: () => void) {
@@ -966,6 +967,10 @@ export function DemoDashboard({
               <p>{selected.purpose} · Opened {new Date(selected.entries[0]?.date ?? "2026-01-01").toLocaleDateString("en-US", { month: "long", year: "numeric" })}</p>
             </div>
             <div className="account-actions">
+              {role === "child" && <>
+                <a href={PAYPAL_PAYMENT_URL} target="_blank" rel="noopener noreferrer" className="button button-primary"><WalletCards size={17} /> Make a Payment</a>
+                {initialAdmins[0]?.email && <a href={parentEmailUrl(initialAdmins[0].email, selected.name)} className="button button-soft"><Mail size={17} /> Email Parent</a>}
+              </>}
               {role === "parent" && (
                 <button className="button button-primary mobile-account-add" onClick={openAddEntry}>
                   <Plus size={17} /> Add entry
@@ -983,6 +988,7 @@ export function DemoDashboard({
             </div>
           </div>
 
+          {role === "child" && <p>Sign in to PayPal and choose the recipient and amount. Confirm the recipient with your parent. Ask your parent to record the payment in your ledger. Email Parent opens an editable draft for payment updates, money requests, or questions.</p>}
           <div className="metric-grid">
             <article className="metric-card balance-card">
               <div className="metric-icon"><WalletCards size={21} /></div>
