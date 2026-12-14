@@ -48,6 +48,7 @@ export async function createFamilyCheckoutSession(
   const appUrl = getPublicAppUrl();
   const checkout = await stripe.checkout.sessions.create({
     mode: "subscription",
+    payment_method_collection: "if_required",
     line_items: [{ price: priceId, quantity: 1 }],
     allow_promotion_codes: true,
     customer: customerId,
