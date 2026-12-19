@@ -1,33 +1,18 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
+import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
-const attempts = new Map<string, { count: number; resetAt: number }>();
-const windowMs = 10 * 60 * 1000;
-const maxAttempts = 5;
-
-function isRateLimited(ip: string) {
-  const now = Date.now();
-  const current = attempts.get(ip);
-  if (!current || current.resetAt <= now) {
-    attempts.set(ip, { count: 1, resetAt: now + windowMs });
-    return false;
-  }
-  current.count += 1;
-  return current.count > maxAttempts;
-}
-
 export async function POST(request: Request) {
   try {
-    const forwarded = request.headers.get("x-forwarded-for");
-    const ip = forwarded?.split(",")[0]?.trim() || "local";
-    if (isRateLimited(ip)) {
-      return NextResponse.json(
-        { error: "Too many messages were submitted. Please try again in a few minutes." },
-        { status: 429 },
-      );
-    }
+    const limit = await checkRateLimit({
+      scope: "contact-ip",
+      identity: getClientIp(request),
+      limit: 5,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!limit.allowed) return rateLimitResponse(limit.retryAfterSeconds);
 
     const body = await request.json();
     const name = String(body.name ?? "").trim();

@@ -1,8 +1,8 @@
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const vm = require('node:vm');
-const ts = require('typescript');
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
 
 function route(file, current = null, count = 0) {
   const calls = { users: [], accounts: [], userUpdates: [] };
@@ -31,13 +31,13 @@ function route(file, current = null, count = 0) {
     '@/lib/session': { requireAdmin: async () => ({ userId: 'parent', familyId: 'family' }) },
     '@/lib/rate-limit': { checkRateLimit: async () => ({ allowed: true }), getClientIp: () => 'ip' },
   };
-  const module = { exports: {} };
+  const routeModule = { exports: {} };
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true } }).outputText;
-  vm.runInNewContext(code, { exports: module.exports, module, require: (name) => {
+  vm.runInNewContext(code, { exports: routeModule.exports, module: routeModule, require: (name) => {
     if (!(name in mocks)) throw new Error(`Unexpected import ${name}`);
     return mocks[name];
   } });
-  return { ...module.exports, calls };
+  return { ...routeModule.exports, calls };
 }
 const request = (body) => ({ json: async () => body });
 const createFile = 'app/api/children/route.ts';

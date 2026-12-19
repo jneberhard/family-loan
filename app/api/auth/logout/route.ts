@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { expireSessionCookies, revokeBearerSession } from "@/lib/session";
+import { expireSessionCookies, revokeRequestSessions } from "@/lib/session";
 
 export async function POST(request: Request) {
   try {
-    await revokeBearerSession(request);
+    await revokeRequestSessions(request);
   } catch {
     return NextResponse.json(
-      { error: "Unable to revoke this mobile session. Try again when the connection is restored." },
+      { error: "Unable to sign out securely. Please try again." },
       { status: 503, headers: { "Cache-Control": "no-store" } },
     );
   }

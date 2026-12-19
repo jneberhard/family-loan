@@ -7,7 +7,7 @@ administrators; children receive read-only access to their own account.
 ## What is included
 
 - Super-user, parent, and child sign-in with secure HTTP-only session cookies
-- Browser-session, database-revocable sign-in with a 24-hour safety ceiling and forced password changes for temporary credentials
+- Browser and native sessions are individually revocable on the server, with a 24-hour safety ceiling and forced password changes for temporary credentials
 - Durable account lockout and shared database-backed rate limits for sign-in and account creation
 - Required authenticator-app MFA for the super-user account, with one-time recovery codes
 - Show/hide controls on sign-in, registration, temporary-password, and password-change fields
@@ -61,7 +61,11 @@ The Expo app for iOS and Android is in `apps/mobile`. It uses the existing
 Family Loan Ledger API at `https://familyloanledger.com` and stores its short-lived
 sign-in token in the device's secure storage. Mobile tokens are recorded per device on the server and revoked when
 the app signs out. If the device is offline, its local token is still cleared
-and the server token expires within 24 hours. For local development, point
+and the server token expires within 24 hours. Web sign-out revokes just that browser
+session. When rolling out the revocable browser sessions, existing browser users
+sign in again once; existing native tokens remain valid until their usual expiry
+unless revoked. This change reuses the existing session table and does not require
+a database migration. For local development, point
 `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` to the local web server. Production
 builds use `https://familyloanledger.com` unless overridden by the EAS environment.
 

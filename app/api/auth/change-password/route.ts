@@ -70,11 +70,11 @@ export async function POST(request: Request) {
       sessionVersion: updated.sessionVersion,
       mustChangePassword: false,
     } as const;
-    await createSession(updatedSession);
-
     const response: Record<string, unknown> = { ok: true, role: updated.role };
-    if (request.headers.get("x-kinledger-client") === "native") {
+    if (request.headers.get("x-kinledger-client") === "native" && updated.role !== "SUPER_USER") {
       response.token = await createMobileSessionToken(updatedSession);
+    } else {
+      await createSession(updatedSession);
     }
     return NextResponse.json(response, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
