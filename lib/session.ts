@@ -18,12 +18,16 @@ export type Session = {
 
 const cookieName =
   process.env.NODE_ENV === "production"
-    ? "__Host-family-loan-session-v2"
-    : "family-loan-session-v2";
+    ? "__Host-family-loan-session-v3"
+    : "family-loan-session-v3";
 const sessionCookieNames = [
+  "family-loan-session-v3",
+  "__Host-family-loan-session-v3",
   "family-loan-session-v2",
   "__Host-family-loan-session-v2",
 ] as const;
+type SessionChannel = "browser" | "mobile";
+const sessionDurationMs = 24 * 60 * 60 * 1000;
 
 function key() {
   const value = process.env.SESSION_SECRET;
@@ -33,39 +37,48 @@ function key() {
   return new TextEncoder().encode(value ?? "development-only-session-secret-change-me");
 }
 
-export async function createSessionToken(session: Session) {
-  return new SignJWT(session)
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setExpirationTime("24h")
-    .sign(key());
-}
-
-export async function createMobileSessionToken(session: Session) {
+async function issueSessionToken(session: Session, channel: SessionChannel) {
   const id = randomUUID();
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-  const retentionCutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-  await prisma.mobileSession.deleteMany({
-    where: {
-      OR: [
-        { expiresAt: { lt: retentionCutoff } },
-        { revokedAt: { lt: retentionCutoff } },
-      ],
-    },
-  });
-  await prisma.mobileSession.create({ data: { id, userId: session.userId, expiresAt } });
-  return new SignJWT(session)
+  const expiresAt = new Date(now.getTime() + sessionDurationMs);
+  const token = await new SignJWT({ ...session, channel })
     .setProtectedHeader({ alg: "HS256" })
     .setJti(id)
     .setIssuedAt()
-    .setExpirationTime("24h")
+    .setExpirationTime(Math.floor(expiresAt.getTime() / 1000))
     .sign(key());
+  // Both channels use the existing session table so rollout needs no schema change.
+  const retentionCutoff = new Date(now.getTime() - 30 * sessionDurationMs);
+  await prisma.mobileSession.deleteMany({
+    where: { OR: [{ expiresAt: { lt: retentionCutoff } }, { revokedAt: { lt: retentionCutoff } }] },
+  });
+  await prisma.mobileSession.create({ data: { id, userId: session.userId, expiresAt } });
+  return token;
+}
+
+export function createMobileSessionToken(session: Session) {
+  return issueSessionToken(session, "mobile");
+}
+
+async function verifySessionToken(token: string, channel: SessionChannel): Promise<(JWTPayload & { userId: string; jti: string }) | null> {
+  try {
+    const { payload } = await jwtVerify(token, key(), {
+      algorithms: ["HS256"],
+      requiredClaims: ["exp", "jti"],
+    });
+    // Accept existing database-backed native tokens until their normal expiry.
+    if (payload.channel !== channel && !(channel === "mobile" && payload.channel === undefined)) return null;
+    if (typeof payload.userId !== "string" || typeof payload.jti !== "string") return null;
+    return { ...payload, userId: payload.userId, jti: payload.jti };
+  } catch {
+    return null;
+  }
 }
 
 export async function createSession(session: Session) {
-  const token = await createSessionToken(session);
   const store = await cookies();
+  await revokeSessionToken(store.get(cookieName)?.value, "browser");
+  const token = await issueSessionToken(session, "browser");
   store.set(cookieName, token, {
     httpOnly: true,
     sameSite: "lax",
@@ -80,8 +93,18 @@ export async function getSession(): Promise<Session | null> {
   const token = bearerToken ?? (await cookies()).get(cookieName)?.value;
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, key());
-    if (typeof payload.userId !== "string" || typeof payload.sessionVersion !== "number") return null;
+    const payload = await verifySessionToken(token, bearerToken ? "mobile" : "browser");
+    if (!payload || typeof payload.sessionVersion !== "number") return null;
+    const activeSession = await prisma.mobileSession.findFirst({
+      where: {
+        id: payload.jti,
+        userId: payload.userId,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      select: { id: true },
+    });
+    if (!activeSession) return null;
     const user = await prisma.user.findUnique({
       where: { id: payload.userId },
       select: {
@@ -99,19 +122,6 @@ export async function getSession(): Promise<Session | null> {
     if (!user || user.deletedAt || user.sessionVersion !== payload.sessionVersion || user.role !== payload.role) return null;
     if (user.role !== "SUPER_USER" && user.family?.approvalStatus !== "APPROVED") return null;
     if (user.role !== "SUPER_USER" && user.family && !(await isUserAllowedOnCurrentPlan(user, user.family))) return null;
-    if (bearerToken) {
-      if (typeof payload.jti !== "string") return null;
-      const mobileSession = await prisma.mobileSession.findFirst({
-        where: {
-          id: payload.jti,
-          userId: user.id,
-          revokedAt: null,
-          expiresAt: { gt: new Date() },
-        },
-        select: { id: true },
-      });
-      if (!mobileSession) return null;
-    }
     return {
       userId: user.id,
       name: user.name,
@@ -127,16 +137,10 @@ export async function getSession(): Promise<Session | null> {
   }
 }
 
-export async function revokeBearerSession(request: Request) {
-  const bearerToken = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
-  if (!bearerToken) return false;
-  let payload: JWTPayload;
-  try {
-    ({ payload } = await jwtVerify(bearerToken, key()));
-  } catch {
-    return false;
-  }
-  if (typeof payload.jti !== "string" || typeof payload.userId !== "string") return false;
+async function revokeSessionToken(token: string | undefined, channel: SessionChannel) {
+  if (!token) return false;
+  const payload = await verifySessionToken(token, channel);
+  if (!payload) return false;
   const result = await prisma.mobileSession.updateMany({
     where: { id: payload.jti, userId: payload.userId, revokedAt: null },
     data: { revokedAt: new Date() },
@@ -144,9 +148,11 @@ export async function revokeBearerSession(request: Request) {
   return result.count === 1;
 }
 
-export async function clearSession() {
+export async function revokeRequestSessions(request: Request) {
   const store = await cookies();
-  sessionCookieNames.forEach((name) => store.delete(name));
+  const bearerToken = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+  await revokeSessionToken(store.get(cookieName)?.value, "browser");
+  await revokeSessionToken(bearerToken, "mobile");
 }
 
 export function expireSessionCookies(response: NextResponse) {
